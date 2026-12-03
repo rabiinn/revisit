@@ -97,7 +97,7 @@ export const questions = pgTable(
       .notNull()
       .references(() => topics.id, { onDelete: "cascade" }),
     question: text().notNull(),
-    answer: text().notNull(),
+    answer: text(),
     createdAt: createdAt(),
   },
   (table) => [index().on(table.topicId)],
