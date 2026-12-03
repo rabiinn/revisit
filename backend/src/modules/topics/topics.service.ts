@@ -4,7 +4,7 @@ import { questions, reviews, topics } from "../../db/schema.ts";
 import { AppError } from "../../lib/errors.ts";
 import { recallProbability, reviewOptions, scheduleReview, type MemoryState } from "../../lib/scheduling.ts";
 import { findOrCreateSubject } from "../subjects/subjects.service.ts";
-import type { CreateReviewInput, ListTopicsQuery, UpdateTopicInput } from "./topics.schemas.ts";
+import type { CreateReviewInput, ListTopicsQuery, UpdateTopicInput, SetQuestionInput } from "./topics.schemas.ts";
 
 const withLinks = {
   subject: { columns: { id: true, name: true } },
@@ -128,5 +128,40 @@ export async function reviewTopic(userId: string, topicId: string, input: Create
 
     if (!updated || !review) throw new Error("Review could not be saved");
     return { topic: withMemoryInfo(updated, now), review };
+  });
+}
+
+const questionColumns = {
+  id: questions.id,
+  question: questions.question,
+  answer: questions.answer,
+};
+
+export async function setTopicQuestion(userId: string, topicId: string, input: SetQuestionInput) {
+  return db.transaction(async (tx) => {
+    // Lock the topic, so two requests can't both create a question for it
+    const [topic] = await tx.select({ id: topics.id }).from(topics).where(ownedTopic(userId, topicId)).for("update");
+
+    if (!topic) throw new AppError(404, "Topic not found");
+
+    const existing = await tx.query.questions.findFirst({
+      where: eq(questions.topicId, topic.id),
+      orderBy: asc(questions.createdAt),
+      columns: { id: true },
+    });
+
+    const [saved] = existing
+      ? await tx
+          .update(questions)
+          .set({ question: input.question, answer: input.answer })
+          .where(eq(questions.id, existing.id))
+          .returning(questionColumns)
+      : await tx
+          .insert(questions)
+          .values({ topicId: topic.id, question: input.question, answer: input.answer })
+          .returning(questionColumns);
+
+    if (!saved) throw new Error("Question could not be saved");
+    return saved;
   });
 }

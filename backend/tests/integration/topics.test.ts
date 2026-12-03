@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "../../src/db/index.ts";
-import { reviews, subjects } from "../../src/db/schema.ts";
+import { reviews, subjects, questions } from "../../src/db/schema.ts";
 import { daysFromToday } from "../../src/lib/scheduling.ts";
 import { api, loginAs } from "../helpers/auth.ts";
 import { createQuestion, createTopic, seedUsers } from "../helpers/factories.ts";
@@ -229,5 +229,45 @@ describe("POST /api/topics/:id/reviews", () => {
       .post(`/api/topics/${topic.id}/reviews`)
       .send({ rating: "good", questionId: otherQuestion.id })
       .expect(400);
+  });
+});
+
+describe("PUT /api/topics/:id/question", () => {
+  it("adds a question to a topic that has none", async () => {
+    const topic = await createTopic(alice.id);
+
+    const res = await agent
+      .put(`/api/topics/${topic.id}/question`)
+      .send({ question: "Where should a session ID be stored?", answer: "In an httpOnly cookie." });
+
+    expect(res.status).toBe(200);
+    expect(res.body.question).toMatchObject({
+      question: "Where should a session ID be stored?",
+      answer: "In an httpOnly cookie.",
+    });
+  });
+
+  it("replaces the existing question instead of adding another", async () => {
+    const topic = await createTopic(alice.id);
+    await createQuestion(topic.id, { question: "Old question", answer: "Old answer" });
+
+    await agent.put(`/api/topics/${topic.id}/question`).send({ question: "New question" }).expect(200);
+
+    const saved = await db.select().from(questions).where(eq(questions.topicId, topic.id));
+    expect(saved).toHaveLength(1);
+    // PUT replaces everything, so the old answer is removed too
+    expect(saved[0]).toMatchObject({ question: "New question", answer: null });
+  });
+
+  it("rejects an empty question", async () => {
+    const topic = await createTopic(alice.id);
+
+    await agent.put(`/api/topics/${topic.id}/question`).send({ question: "  " }).expect(400);
+  });
+
+  it("returns 404 for another user's topic", async () => {
+    const bobsTopic = await createTopic(bob.id);
+
+    await agent.put(`/api/topics/${bobsTopic.id}/question`).send({ question: "Not mine" }).expect(404);
   });
 });

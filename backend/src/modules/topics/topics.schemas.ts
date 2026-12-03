@@ -23,6 +23,18 @@ export const createReviewSchema = z.object({
   questionId: z.uuid().optional(),
 });
 
+export const setQuestionSchema = z.object({
+  question: z.string().trim().min(1, "Enter a question").max(300),
+  // Empty means "no answer yet", saved as null
+  answer: z
+    .string()
+    .trim()
+    .max(2000)
+    .optional()
+    .transform((value) => value || null),
+});
+
+export type SetQuestionInput = z.infer<typeof setQuestionSchema>;
 export type TopicParams = z.infer<typeof topicIdParamsSchema>;
 export type ListTopicsQuery = z.infer<typeof listTopicsQuerySchema>;
 export type UpdateTopicInput = z.infer<typeof updateTopicSchema>;
