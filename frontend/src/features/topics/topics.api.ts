@@ -3,11 +3,17 @@ import { api } from "../../lib/api";
 
 export type ReviewRating = "again" | "hard" | "good" | "easy";
 
+export type TopicQuestion = {
+  id: string;
+  question: string;
+  answer: string | null;
+};
+
 // Matches what the backend sends. Dates arrive as ISO strings in JSON
 export type Topic = {
   id: string;
   name: string;
-  note: string | null;
+  question: TopicQuestion | null;
   dueAt: string;
   lastReviewAt: string | null;
   reps: number;
@@ -51,13 +57,15 @@ export function topicsQueryOptions(filters: TopicFilters = {}) {
 type ReviewTopicInput = {
   topicId: string;
   rating: ReviewRating;
+  questionId?: string;
 };
 
 export function useReviewTopic() {
   const queryClient = useQueryClient();
+
   return useMutation({
-    mutationFn: ({ topicId, rating }: ReviewTopicInput) =>
-      api.post<{ topic: Topic }>(`/topics/${topicId}/reviews`, { rating }),
+    mutationFn: ({ topicId, rating, questionId }: ReviewTopicInput) =>
+      api.post<{ topic: Topic }>(`/topics/${topicId}/reviews`, { rating, questionId }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: topicKeys.all }),
   });
 }

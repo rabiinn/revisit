@@ -59,7 +59,7 @@ export function TopicRow({ topic }: { topic: Topic }) {
         hidden={!isOpen}
         className="flex flex-col gap-1 border-t border-line-soft px-4 py-3 text-sm text-ink-soft">
         <p>Studied in: {topic.task?.title ?? "A deleted task"}</p>
-        <p>Your note: {topic.note ?? "None"} </p>
+        <p>Your question: {topic.question?.question ?? "None yet"}</p>
         <p>
           Reviewed {topic.reps} {topic.reps === 1 ? "time" : "times"}, forgotten{" "}
           {topic.lapses} {topic.lapses === 1 ? "time" : "times"}
