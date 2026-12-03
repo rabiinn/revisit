@@ -1,10 +1,17 @@
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "../../db/index.ts";
-import { tasks, topics, reviews } from "../../db/schema.ts";
+import { tasks, topics, reviews, questions } from "../../db/schema.ts";
 import { AppError } from "../../lib/errors.ts";
 import { scheduleFirstReview } from "../../lib/scheduling.ts";
 import { findOrCreateSubject } from "../subjects/subjects.service.ts";
-import type { CompleteTaskInput, CreateTaskInput, ListTasksQuery, UpdateTaskInput } from "./tasks.schemas.ts";
+import type {
+  CompleteTaskInput,
+  LoggedTopicInput,
+  CreateTaskInput,
+  ListTasksQuery,
+  UpdateTaskInput,
+} from "./tasks.schemas.ts";
+import type { DbTransaction } from "../../db/index.ts";
 
 const withSubject = { subject: { columns: { id: true, name: true } } } as const;
 
@@ -89,17 +96,53 @@ export async function deleteTask(userId: string, taskId: string) {
   if (!deleted) throw new AppError(404, "Task not found");
 }
 
+// Saves one topic from a finished session: its FSRS state, first review, and question
+async function saveLoggedTopic(
+  tx: DbTransaction,
+  userId: string,
+  task: { id: string; subjectId: string | null },
+  loggedTopic: LoggedTopicInput,
+  now: Date,
+) {
+  const { memory, log } = scheduleFirstReview(loggedTopic.confidence, now);
+
+  const [topic] = await tx
+    .insert(topics)
+    .values({
+      userId,
+      taskId: task.id,
+      subjectId: task.subjectId,
+      name: loggedTopic.name,
+      ...memory,
+    })
+    .returning();
+  if (!topic) throw new Error(`Could not save topic "${loggedTopic.name}"`);
+
+  await tx.insert(reviews).values({
+    topicId: topic.id,
+    ...log,
+    scheduledDays: memory.scheduledDays,
+  });
+
+  if (loggedTopic.question) {
+    await tx.insert(questions).values({
+      topicId: topic.id,
+      question: loggedTopic.question,
+      answer: loggedTopic.answer ?? null,
+    });
+  }
+
+  return topic;
+}
+
 export async function completeTask(userId: string, taskId: string, input: CompleteTaskInput) {
   const createdTopics = await db.transaction(async (tx) => {
-    // One timestamp for the whole action, so the task and it's topics match exactly
     const now = new Date();
 
     // The completedAt check makes two simultaneous requests safe
     const [task] = await tx
       .update(tasks)
-      .set({
-        completedAt: now,
-      })
+      .set({ completedAt: now })
       .where(and(ownedTask(userId, taskId), isNull(tasks.completedAt)))
       .returning();
 
@@ -108,38 +151,14 @@ export async function completeTask(userId: string, taskId: string, input: Comple
         where: ownedTask(userId, taskId),
         columns: { id: true },
       });
-
       throw exists ? new AppError(409, "Task is already completed") : new AppError(404, "Task not found");
     }
 
-    if (input.topics.length === 0) return [];
-
-    // Every topic from this task gets the same confidence, so schedule once
-
-    const { memory, log } = scheduleFirstReview(input.confidence, now, input.reviewInDays);
-    const created = await tx
-      .insert(topics)
-      .values(
-        input.topics.map((name) => ({
-          userId,
-          taskId,
-          subjectId: task.subjectId,
-          name,
-          note: input.note || null,
-          ...memory,
-        })),
-      )
-      .returning();
-
-    // Your confidence was a real first rating, so log it like any other review
-    await tx.insert(reviews).values(
-      created.map((topic) => ({
-        topicId: topic.id,
-        ...log,
-        scheduledDays: memory.scheduledDays,
-      })),
-    );
-
+    // One at a time: a transaction runs on a single database connection
+    const created = [];
+    for (const loggedTopic of input.topics) {
+      created.push(await saveLoggedTopic(tx, userId, task, loggedTopic, now));
+    }
     return created;
   });
 
