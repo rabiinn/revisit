@@ -6,7 +6,7 @@ import { hashPassword } from "../src/lib/password.ts";
 import { daysFromToday, scheduleFirstReview, scheduleReview } from "../src/lib/scheduling.ts";
 import type { Confidence, ReviewRating } from "../src/lib/scheduling.ts";
 
-const DEMO_EMAIL = "demo@revisit.dev";
+const DEMO_EMAIL = "demo@revisit.com";
 const DEMO_PASSWORD = "demo-password-123";
 
 function assertLocalDatabase(url: string) {
