@@ -11,6 +11,15 @@ const withLinks = {
   task: { columns: { id: true, title: true } },
 } as const;
 
+// A topic has one question for now. The oldest one is its main question
+const withFirstQuestion = {
+  questions: {
+    columns: { id: true, question: true, answer: true },
+    orderBy: asc(questions.createdAt),
+    limit: 1,
+  },
+} as const;
+
 function ownedTopic(userId: string, topicId: string) {
   return and(eq(topics.id, topicId), eq(topics.userId, userId));
 }
@@ -26,17 +35,20 @@ function withMemoryInfo<T extends MemoryState>(topic: T, now: Date) {
 
 export async function listTopics(userId: string, query: ListTopicsQuery) {
   const now = new Date();
+
   const rows = await db.query.topics.findMany({
     where: and(
       eq(topics.userId, userId),
       query.subjectId ? eq(topics.subjectId, query.subjectId) : undefined,
-      query.dueOnly ? lte(topics.dueAt, new Date()) : undefined,
+      query.dueOnly ? lte(topics.dueAt, now) : undefined,
     ),
-    with: withLinks,
+    with: { ...withLinks, ...withFirstQuestion },
     orderBy: [asc(topics.dueAt), asc(topics.name)],
   });
 
-  return rows.map((topic) => withMemoryInfo(topic, now));
+  return rows.map(({ questions: topicQuestions, ...topic }) =>
+    withMemoryInfo({ ...topic, question: topicQuestions[0] ?? null }, now),
+  );
 }
 
 export async function getTopic(userId: string, topicId: string) {

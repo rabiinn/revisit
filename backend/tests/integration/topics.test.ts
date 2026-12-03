@@ -92,6 +92,30 @@ describe("GET /api/topics", () => {
 
     expect(recall.Older).toBeLessThan(recall.Fresh);
   });
+
+  it("includes each topic's question and answer", async () => {
+    const topic = await createTopic(alice.id);
+    await createQuestion(topic.id, {
+      question: "What happens in the build phase of a hash join?",
+      answer: "A hash table is built from the smaller input.",
+    });
+
+    const res = await agent.get("/api/topics");
+
+    expect(res.body.topics[0].question).toMatchObject({
+      question: "What happens in the build phase of a hash join?",
+      answer: "A hash table is built from the smaller input.",
+    });
+    expect(res.body.topics[0]).not.toHaveProperty("questions");
+  });
+
+  it("returns null for a topic without a question", async () => {
+    await createTopic(alice.id);
+
+    const res = await agent.get("/api/topics");
+
+    expect(res.body.topics[0].question).toBeNull();
+  });
 });
 
 describe("topic ownership", () => {
