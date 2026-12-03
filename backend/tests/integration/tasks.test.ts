@@ -1,7 +1,7 @@
 import { eq, inArray } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "../../src/db/index.ts";
-import { tasks, topics, reviews } from "../../src/db/schema.ts";
+import { tasks, topics, reviews, questions } from "../../src/db/schema.ts";
 import { daysFromToday } from "../../src/lib/scheduling.ts";
 import { api, loginAs } from "../helpers/auth.ts";
 import { createTask, seedUsers } from "../helpers/factories.ts";
@@ -125,7 +125,7 @@ describe("DELETE /api/tasks/:id", () => {
     const task = await createTask(alice.id);
     await agent
       .post(`/api/tasks/${task.id}/complete`)
-      .send({ topics: ["Hash joins"] })
+      .send({ topics: [{ name: "Hash joins" }] })
       .expect(200);
 
     await agent.delete(`/api/tasks/${task.id}`).expect(204);
@@ -137,66 +137,116 @@ describe("DELETE /api/tasks/:id", () => {
 });
 
 describe("POST /api/tasks/:id/complete", () => {
-  it("completes the task and schedules its topics with FSRS", async () => {
+  const completePath = (taskId: string) => `/api/tasks/${taskId}/complete`;
+
+  it("schedules each topic from its own confidence", async () => {
     const task = await createTask(alice.id);
     const { options } = (await agent.get("/api/scheduling/first-review-options")).body;
 
-    const res = await agent.post(`/api/tasks/${task.id}/complete`).send({
-      topics: ["Hash joins", "Query optimizer"],
-      confidence: "shaky",
-      note: "I mix up build and probe",
+    const res = await agent.post(completePath(task.id)).send({
+      topics: [
+        { name: "SQL injection", confidence: "okay" },
+        { name: "Cross-site scripting", confidence: "shaky" },
+        { name: "CSRF", confidence: "solid" },
+      ],
     });
 
     expect(res.status).toBe(200);
     expect(res.body.task.completedAt).not.toBeNull();
-    expect(res.body.topics).toHaveLength(2);
 
-    for (const topic of res.body.topics) {
-      expect(topic).toMatchObject({
-        taskId: task.id,
-        note: "I mix up build and probe",
-        reps: 1,
-        lapses: 0,
-        scheduledDays: options.shaky,
-        dueAt: daysFromToday(options.shaky).toISOString(),
-      });
-      expect(topic.stability).toBeGreaterThan(0);
-    }
+    const [sqlInjection, xss, csrf] = res.body.topics;
+    expect(sqlInjection).toMatchObject({
+      name: "SQL injection",
+      taskId: task.id,
+      reps: 1,
+      scheduledDays: options.okay,
+      dueAt: daysFromToday(options.okay).toISOString(),
+    });
+    expect(xss.scheduledDays).toBe(options.shaky);
+    expect(csrf.scheduledDays).toBe(options.solid);
   });
 
-  it("logs the confidence as each topic's first review", async () => {
+  it("logs each topic's confidence as its first review", async () => {
+    const task = await createTask(alice.id);
+
+    const res = await agent.post(completePath(task.id)).send({
+      topics: [
+        { name: "SQL injection", confidence: "shaky" },
+        { name: "CSRF", confidence: "solid" },
+      ],
+    });
+
+    const [sqlInjection, csrf] = res.body.topics;
+    const logged = await db
+      .select()
+      .from(reviews)
+      .where(inArray(reviews.topicId, [sqlInjection.id, csrf.id]));
+
+    const ratingByTopic = Object.fromEntries(logged.map((review) => [review.topicId, review]));
+    // Shaky counts as Hard and Solid as Easy, and both topics were new before
+    expect(ratingByTopic[sqlInjection.id]).toMatchObject({ rating: "hard", stateBefore: 0 });
+    expect(ratingByTopic[csrf.id]).toMatchObject({ rating: "easy", stateBefore: 0 });
+  });
+
+  it("saves a topic's question and answer", async () => {
+    const task = await createTask(alice.id);
+
+    const res = await agent.post(completePath(task.id)).send({
+      topics: [
+        {
+          name: "SQL injection",
+          question: "Why do prepared statements prevent SQL injection?",
+          answer: "User input is only sent as parameters, never as SQL.",
+        },
+      ],
+    });
+
+    const saved = await db.select().from(questions).where(eq(questions.topicId, res.body.topics[0].id));
+
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      question: "Why do prepared statements prevent SQL injection?",
+      answer: "User input is only sent as parameters, never as SQL.",
+    });
+  });
+
+  it("saves a question without an answer", async () => {
+    const task = await createTask(alice.id);
+
+    const res = await agent.post(completePath(task.id)).send({
+      topics: [{ name: "Session management", question: "How should session IDs be stored?" }],
+    });
+
+    const [saved] = await db.select().from(questions).where(eq(questions.topicId, res.body.topics[0].id));
+
+    expect(saved).toMatchObject({ question: "How should session IDs be stored?", answer: null });
+  });
+
+  it("saves no question when the question fields are empty", async () => {
     const task = await createTask(alice.id);
 
     const res = await agent
-      .post(`/api/tasks/${task.id}/complete`)
-      .send({ topics: ["Hash joins", "Query optimizer"], confidence: "okay" });
+      .post(completePath(task.id))
+      .send({ topics: [{ name: "CSRF", question: "  ", answer: "" }] });
 
-    const topicIds = res.body.topics.map((topic: { id: string }) => topic.id);
-    const logged = await db.select().from(reviews).where(inArray(reviews.topicId, topicIds));
-
-    expect(logged).toHaveLength(2);
-    for (const review of logged) {
-      // Okay counts as Good, and the topic was brand new before it
-      expect(review).toMatchObject({ rating: "good", stateBefore: 0 });
-      expect(review.scheduledDays).toBe(res.body.topics[0].scheduledDays);
-    }
+    expect(res.status).toBe(200);
+    const saved = await db.select().from(questions).where(eq(questions.topicId, res.body.topics[0].id));
+    expect(saved).toEqual([]);
   });
 
-  it("lets the user choose the first review date", async () => {
+  it("rejects an answer without a question", async () => {
     const task = await createTask(alice.id);
 
-    const res = await agent.post(`/api/tasks/${task.id}/complete`).send({ topics: ["Hash joins"], reviewInDays: 10 });
-
-    expect(res.body.topics[0]).toMatchObject({
-      scheduledDays: 10,
-      dueAt: daysFromToday(10).toISOString(),
-    });
+    await agent
+      .post(completePath(task.id))
+      .send({ topics: [{ name: "CSRF", answer: "Tokens prove the request came from us." }] })
+      .expect(400);
   });
 
   it("completes a task without topics", async () => {
     const task = await createTask(alice.id);
 
-    const res = await agent.post(`/api/tasks/${task.id}/complete`).send({});
+    const res = await agent.post(completePath(task.id)).send({});
 
     expect(res.status).toBe(200);
     expect(res.body.topics).toEqual([]);
@@ -205,16 +255,16 @@ describe("POST /api/tasks/:id/complete", () => {
   it("rejects completing a task twice", async () => {
     const task = await createTask(alice.id);
 
-    await agent.post(`/api/tasks/${task.id}/complete`).send({}).expect(200);
-    await agent.post(`/api/tasks/${task.id}/complete`).send({}).expect(409);
+    await agent.post(completePath(task.id)).send({}).expect(200);
+    await agent.post(completePath(task.id)).send({}).expect(409);
   });
 
   it("rejects duplicate topic names", async () => {
     const task = await createTask(alice.id);
 
     await agent
-      .post(`/api/tasks/${task.id}/complete`)
-      .send({ topics: ["Joins", "joins"] })
+      .post(completePath(task.id))
+      .send({ topics: [{ name: "Joins" }, { name: "joins" }] })
       .expect(400);
   });
 });
@@ -224,7 +274,7 @@ describe("POST /api/tasks/:id/reopen", () => {
     const task = await createTask(alice.id);
     await agent
       .post(`/api/tasks/${task.id}/complete`)
-      .send({ topics: ["Hash joins"] })
+      .send({ topics: [{ name: "Hash joins" }] })
       .expect(200);
 
     const res = await agent.post(`/api/tasks/${task.id}/reopen`);
