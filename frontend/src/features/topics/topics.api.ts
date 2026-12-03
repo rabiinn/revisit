@@ -15,6 +15,7 @@ export type Topic = {
   name: string;
   question: TopicQuestion | null;
   dueAt: string;
+  createdAt: string;
   lastReviewAt: string | null;
   reps: number;
   lapses: number;

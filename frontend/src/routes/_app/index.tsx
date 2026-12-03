@@ -1,74 +1,80 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createFileRoute } from "@tanstack/react-router";
-import { tasksQueryOptions } from "../../features/tasks/tasks.api";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { TaskRow } from "../../features/tasks/TaskRow";
-import { AddTaskForm } from "../../features/tasks/AddTaskForm";
-import { DueTopicsCard } from "../../features/topics/components/DueTopicsCard";
+import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { StudyPlan } from "../../features/tasks/StudyPlan";
+import { tasksQueryOptions } from "../../features/tasks/tasks.api";
+import { ForecastCard } from "../../features/topics/components/ForecastCard";
+import { RecallCard } from "../../features/topics/components/RecallCard";
+import { SubjectCards } from "../../features/topics/components/SubjectCards";
 import { topicsQueryOptions } from "../../features/topics/topics.api";
+import {
+  dueTopicsOf,
+  reviewForecast,
+  summarizeSubjects,
+} from "../../features/topics/TopicStats";
+// All topics: the due list, the subject cards, and the forecast all come from this one list
+const allTopicsQuery = topicsQueryOptions();
 
 export const Route = createFileRoute("/_app/")({
   loader: ({ context }) =>
     Promise.all([
       context.queryClient.query(tasksQueryOptions()),
-      context.queryClient.query(topicsQueryOptions({ dueOnly: true })),
+      context.queryClient.query(allTopicsQuery),
     ]),
   errorComponent: () => (
     <p role="alert" className="rounded-lg bg-notice px-4 py-3 font-medium">
-      Your tasks could not be loaded. Please refresh the page.
+      Today's data could not be loaded. Please refresh the page.
     </p>
   ),
-
   component: TodayPage,
 });
 
-function plural(count: number, word: string) {
-  return `${count}  ${word}${count === 1 ? "" : "s"}`;
+function greeting(hour: number) {
+  if (hour < 12) return "Good morning";
+  if (hour < 18) return "Good afternoon";
+  return "Good evening";
 }
 
 function TodayPage() {
   const { data: tasks } = useSuspenseQuery(tasksQueryOptions());
-  const { data: dueTopics } = useSuspenseQuery(topicsQueryOptions({ dueOnly: true }));
+  const { data: topics } = useSuspenseQuery(allTopicsQuery);
 
-  const openCount = tasks.filter((task) => !task.completedAt).length;
+  // Read the clock once, and use the same moment for every calculation on the page
+  const [now] = useState(() => new Date());
 
-  const today = new Date().toLocaleDateString("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  });
+  const dueTopics = dueTopicsOf(topics, now);
+  const subjects = summarizeSubjects(topics, now);
+  const forecast = reviewForecast(topics, 7, now);
+
+  const dueCount = dueTopics.length;
+  const headline =
+    dueCount === 0
+      ? "Nothing to review today."
+      : `${dueCount} ${dueCount === 1 ? "topic is" : "topics are"} waiting for you.`;
 
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <p className="font-mono text-sm text-muted">{today}</p>
-        <h1 className="mt-1 text-4xl font-bold tracking-tight">
-          {plural(openCount, "task")} to study, {plural(dueTopics.length, "topic")} to
-          recall
+        <p className="font-mono text-sm text-muted">
+          {now.toLocaleDateString("en-GB", {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+          })}
+        </p>
+        <h1 className="mt-1 text-4xl leading-tight font-bold tracking-tight">
+          {greeting(now.getHours())}. {headline}
         </h1>
       </div>
 
+      <RecallCard dueTopics={dueTopics} />
+
+      <SubjectCards subjects={subjects} />
+
       <div className="flex flex-wrap items-start gap-6">
-        <section
-          aria-labelledby="tasks-heading"
-          className="min-w-0 flex-[999_1_520px] rounded-xl border border-line bg-surface p-6">
-          <h2 id="tasks-heading" className="text-xl font-semibold">
-            Study tasks
-          </h2>
-
-          <AddTaskForm />
-
-          {tasks.length === 0 ? (
-            <p className="mt-4 text-muted">No tasks yet. Add what you plan to study.</p>
-          ) : (
-            <ul className="mt-4">
-              {tasks.map((task) => (
-                <TaskRow key={task.id} task={task} />
-              ))}
-            </ul>
-          )}
-        </section>
-        <DueTopicsCard topics={dueTopics} />
+        <StudyPlan tasks={tasks} topics={topics} />
+        <ForecastCard days={forecast} />
       </div>
     </div>
   );
