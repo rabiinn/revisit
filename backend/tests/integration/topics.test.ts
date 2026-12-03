@@ -144,18 +144,13 @@ describe("GET /api/topics/:id", () => {
 });
 
 describe("PATCH /api/topics/:id", () => {
-  it("updates the name and note", async () => {
+  it("updates the name", async () => {
     const topic = await createTopic(alice.id);
 
-    const res = await agent
-      .patch(`/api/topics/${topic.id}`)
-      .send({ name: "Sort-merge joins", note: "Compare with hash joins" });
+    const res = await agent.patch(`/api/topics/${topic.id}`).send({ name: "Sort-merge joins" });
 
     expect(res.status).toBe(200);
-    expect(res.body.topic).toMatchObject({
-      name: "Sort-merge joins",
-      note: "Compare with hash joins",
-    });
+    expect(res.body.topic.name).toBe("Sort-merge joins");
   });
 });
 

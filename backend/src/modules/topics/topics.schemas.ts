@@ -11,7 +11,6 @@ export const listTopicsQuerySchema = z.object({
 export const updateTopicSchema = z
   .object({
     name: z.string().trim().min(1).max(120).optional(),
-    note: z.string().trim().max(1000).nullable().optional(),
     subjectName: z.string().trim().min(1).max(60).nullable().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {

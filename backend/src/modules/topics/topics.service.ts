@@ -78,7 +78,6 @@ export async function updateTopic(userId: string, topicId: string, input: Update
       .update(topics)
       .set({
         name: input.name,
-        note: input.note === undefined ? undefined : input.note || null,
         subjectId,
       })
       .where(ownedTopic(userId, topicId))
