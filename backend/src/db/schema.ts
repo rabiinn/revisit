@@ -70,8 +70,6 @@ export const topics = pgTable(
       onDelete: "set null",
     }),
     name: text().notNull(),
-    note: text(),
-
     // FSRS memory state. Only lib/scheduling.ts calculates these values
     stability: doublePrecision().notNull(),
     stabilityFast: doublePrecision().notNull(),
@@ -97,7 +95,7 @@ export const questions = pgTable(
       .notNull()
       .references(() => topics.id, { onDelete: "cascade" }),
     question: text().notNull(),
-    answer: text().notNull(),
+    answer: text(),
     createdAt: createdAt(),
   },
   (table) => [index().on(table.topicId)],

@@ -54,13 +54,19 @@ function FinishTaskPage() {
   const navigate = useNavigate();
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-6">
+    <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <div>
         <Link to="/" className="text-sm font-semibold text-accent hover:text-accent-ink">
           <span aria-hidden="true">← </span>Back to today
         </Link>
-        <p className="mt-4 text-sm text-muted">Task finished</p>
+        <p className="mt-4 text-sm text-muted">
+          Session finished{task.subject && ` · ${task.subject.name}`}
+        </p>
         <h1 className="mt-1 text-3xl font-bold tracking-tight">{task.title}</h1>
+        <p className="mt-2 text-muted">
+          Log each topic you covered. Each one gets its own review schedule, and the
+          question you write is what Revisit asks you later.
+        </p>
       </div>
 
       <FinishTaskForm task={task} onDone={() => navigate({ to: "/" })} />

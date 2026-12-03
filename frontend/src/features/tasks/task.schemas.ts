@@ -35,23 +35,32 @@ export const createTaskFormSchema = z.object({
     ),
 });
 
-export const topicNameSchema = z
-  .string()
-  .trim()
-  .min(1, "Enter a topic")
-  .max(120, "Keep the topic under 120 characters");
+export const loggedTopicFormSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1, "Enter the topic's name")
+      .max(120, "Keep the name under 120 characters"),
+    confidence: z.enum(CONFIDENCE_LEVELS),
+    question: optionalText(300, "Keep the question under 300 characters"),
+    answer: optionalText(2000, "Keep the answer under 2000 characters"),
+  })
+  // Same rule as the backend: an answer needs its question
+  .refine((topic) => !topic.answer || topic.question, {
+    message: "Add the question this answer belongs to",
+    path: ["answer"],
+  });
 
 export const completeTaskFormSchema = z.object({
   topics: z
-    .array(topicNameSchema)
+    .array(loggedTopicFormSchema)
     .max(10, "Add at most 10 topics")
     .refine(
-      (names) => new Set(names.map((name) => name.toLowerCase())).size === names.length,
+      (topics) =>
+        new Set(topics.map((topic) => topic.name.toLowerCase())).size === topics.length,
       "Each topic can only be added once",
     ),
-  confidence: z.enum(CONFIDENCE_LEVELS),
-  note: optionalText(1000, "Keep the note under 1000 characters"),
-  reviewInDays: z.number().int().min(1).max(60).optional(),
 });
 
 export type TaskStatus = "open" | "completed" | "all";

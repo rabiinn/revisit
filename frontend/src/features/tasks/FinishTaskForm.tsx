@@ -1,37 +1,31 @@
-import { useState } from "react";
-import type { Confidence } from "./task.schemas";
-import {
-  CONFIDENCE_LEVELS,
-  completeTaskFormSchema,
-  topicNameSchema,
-} from "./task.schemas";
-import { firstReviewOptionsQueryOptions, useCompleteTask } from "./tasks.api";
-import type { SubmitEvent } from "react";
-import { Button } from "../../components/ui/Button";
-import { Input } from "../../components/ui/Input";
-import type { Task } from "./task.schemas";
 import { useSuspenseQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Button } from "../../components/ui/Button";
+import { LoggedTopicCard } from "./LoggedTopicCard";
+import type { TopicDraft, TopicErrors } from "./LoggedTopicCard";
+import { firstReviewOptionsQueryOptions, useCompleteTask } from "./tasks.api";
+import type { Task } from "./task.schemas";
+import { completeTaskFormSchema } from "./task.schemas";
 
 const MAX_TOPICS = 10;
-const MAX_REVIEW_DAYS = 60;
+const TOPIC_FIELDS = ["name", "question", "answer"] as const;
 
-const CONFIDENCE_DETAILS: Record<Confidence, { label: string; reason: string }> = {
-  shaky: {
-    label: "Shaky",
-    reason: "This feels shaky, so a quick return catches it before it fades.",
-  },
-  okay: {
-    label: "Okay",
-    reason:
-      "You know this reasonably well, so a short gap makes recall take some effort.",
-  },
-  solid: {
-    label: "Solid",
-    reason: "This feels solid, but a first check within a week makes sure it sticks.",
-  },
-};
+function newDraft(): TopicDraft {
+  return {
+    key: crypto.randomUUID(),
+    name: "",
+    confidence: "okay",
+    question: "",
+    answer: "",
+  };
+}
 
-function formatDayLabel(daysFromNow: number) {
+// A card counts as soon as anything has been typed into it
+function isFilledIn(topic: TopicDraft) {
+  return [topic.name, topic.question, topic.answer].some((value) => value.trim() !== "");
+}
+
+function shortDay(daysFromNow: number) {
   const date = new Date();
   date.setDate(date.getDate() + daysFromNow);
   return date.toLocaleDateString("en-GB", {
@@ -43,227 +37,178 @@ function formatDayLabel(daysFromNow: number) {
 
 type FinishTaskFormProps = {
   task: Task;
-  onDone: (summary: { topicCount: number; reviewInDays: number }) => void;
+  onDone: () => void;
 };
 
 export function FinishTaskForm({ task, onDone }: FinishTaskFormProps) {
   const completeTask = useCompleteTask();
-
   const { data: suggestedDays } = useSuspenseQuery(firstReviewOptionsQueryOptions);
-  const [topics, setTopics] = useState<string[]>([]);
-  const [topicInput, setTopicInput] = useState("");
-  const [topicError, setTopicError] = useState<string>();
-  const [confidence, setConfidence] = useState<Confidence>("okay");
-  const [dayAdjustment, setDayAdjustment] = useState(0);
-  const [note, setNote] = useState("");
+
+  const [topics, setTopics] = useState<TopicDraft[]>(() => [newDraft()]);
+  // The card whose name field should get the cursor: the first one, then each new one
+  const [focusKey, setFocusKey] = useState<string | null>(() => topics[0]?.key ?? null);
+  const [errors, setErrors] = useState<Record<string, TopicErrors>>({});
   const [formError, setFormError] = useState<string>();
 
-  // Calculated from state on every render, so it's never out of sync
-  const baseDays = suggestedDays[confidence];
+  const filledTopics = topics.filter(isFilledIn);
 
-  const reviewInDays = Math.min(MAX_REVIEW_DAYS, Math.max(1, baseDays + dayAdjustment));
-
-  function addTopic(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    const result = topicNameSchema.safeParse(topicInput);
-    if (!result.success) {
-      setTopicError(result.error.issues[0]?.message);
-      return;
-    }
-
-    const name = result.data;
-
-    if (topics.some((topic) => topic.toLowerCase() === name.toLowerCase())) {
-      setTopicError("You already added this topic");
-      return;
-    }
-
-    if (topics.length >= MAX_TOPICS) {
-      setTopicError(`You can add up to ${MAX_TOPICS} topics`);
-      return;
-    }
-
-    setTopics([...topics, name]);
-    setTopicInput("");
-    setTopicError(undefined);
+  function updateTopic(key: string, changes: Partial<TopicDraft>) {
+    setTopics((current) =>
+      current.map((topic) => (topic.key === key ? { ...topic, ...changes } : topic)),
+    );
+    // Editing a card hides its old errors
+    setErrors((current) => ({ ...current, [key]: {} }));
   }
 
-  function removeTopic(name: string) {
-    setTopics(topics.filter((topic) => topic !== name));
+  function addTopic() {
+    const draft = newDraft();
+    setTopics((current) => [...current, draft]);
+    setFocusKey(draft.key);
   }
 
-  function chooseConfidence(level: Confidence) {
-    setConfidence(level);
-    setDayAdjustment(0);
+  function removeTopic(key: string) {
+    setTopics((current) => current.filter((topic) => topic.key !== key));
   }
 
-  function submit(topicsToSchedule: string[]) {
+  function save() {
     const result = completeTaskFormSchema.safeParse({
-      topics: topicsToSchedule,
-      confidence,
-      note,
-      // Without a chosen date, the backend uses FSRS's suggestion with its own clock
-      reviewInDays: dayAdjustment !== 0 ? reviewInDays : undefined,
+      topics: filledTopics.map(({ name, confidence, question, answer }) => ({
+        name,
+        confidence,
+        question,
+        answer,
+      })),
     });
 
     if (!result.success) {
-      setFormError(result.error.issues[0]?.message);
+      const nextErrors: Record<string, TopicErrors> = {};
+      let nextFormError: string | undefined;
+
+      // An issue's path, like ["topics", 1, "answer"], says which card and field it belongs to
+      for (const issue of result.error.issues) {
+        const [, index, field] = issue.path;
+        const topic = typeof index === "number" ? filledTopics[index] : undefined;
+        const fieldName = TOPIC_FIELDS.find((name) => name === field);
+
+        if (topic && fieldName) {
+          nextErrors[topic.key] = {
+            [fieldName]: issue.message,
+            ...nextErrors[topic.key],
+          };
+        } else {
+          nextFormError ??= issue.message;
+        }
+      }
+
+      setErrors(nextErrors);
+      setFormError(nextFormError);
+      completeTask.reset();
       return;
     }
 
+    setErrors({});
     setFormError(undefined);
+    completeTask.mutate({ id: task.id, ...result.data }, { onSuccess: onDone });
+  }
 
-    completeTask.mutate(
-      {
-        id: task.id,
-        ...result.data,
-      },
-      {
-        onSuccess: () =>
-          onDone({
-            topicCount: result.data.topics.length,
-            reviewInDays,
-          }),
-      },
-    );
+  function skip() {
+    setErrors({});
+    setFormError(undefined);
+    completeTask.mutate({ id: task.id, topics: [] }, { onSuccess: onDone });
   }
 
   const isSkipping =
     completeTask.isPending && completeTask.variables?.topics.length === 0;
-  const isFinishing = completeTask.isPending && !isSkipping;
+  const isSaving = completeTask.isPending && !isSkipping;
   const errorMessage = formError ?? completeTask.error?.message;
 
+  const reviewDays = filledTopics.map((topic) => suggestedDays[topic.confidence]);
+  const firstDay = Math.min(...reviewDays);
+  const lastDay = Math.max(...reviewDays);
+  const topicCount = filledTopics.length;
+
   return (
-    <section className="flex flex-col gap-6 rounded-xl border border-line bg-surface p-6">
+    <div className="flex flex-col gap-5">
       {errorMessage && (
         <div role="alert" className="rounded-lg bg-notice px-4 py-3 text-sm font-medium">
           {errorMessage}
         </div>
       )}
 
-      {/* Its own form, so pressing Enter adds a topic instead of finishing the task */}
-      <form onSubmit={addTopic} noValidate className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-end gap-2">
-          <Input
-            label="Which topics did you study?"
-            value={topicInput}
-            onChange={(event) => setTopicInput(event.target.value)}
-            placeholder="Hash joins"
-            autoComplete="off"
-            error={topicError}
-            className="min-w-0 flex-[1_1_240px]"
-          />
-          <Button type="submit" variant="secondary">
-            Add topic
+      {topics.map((topic, index) => (
+        <LoggedTopicCard
+          key={topic.key}
+          number={index + 1}
+          topic={topic}
+          firstReviewInDays={suggestedDays[topic.confidence]}
+          errors={errors[topic.key] ?? {}}
+          canRemove={topics.length > 1}
+          autoFocus={topic.key === focusKey}
+          onChange={(changes) => updateTopic(topic.key, changes)}
+          onRemove={() => removeTopic(topic.key)}
+        />
+      ))}
+
+      <button
+        type="button"
+        onClick={addTopic}
+        disabled={topics.length >= MAX_TOPICS}
+        className="flex min-h-13 items-center justify-center gap-2 rounded-xl border border-field bg-surface font-semibold hover:border-ink disabled:opacity-60">
+        <svg
+          aria-hidden="true"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        Add another topic
+      </button>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-ink px-5 py-4 text-white">
+        <p>
+          {topicCount === 0 ? (
+            <span className="text-white/75">
+              Add the topics you covered, or skip if there's nothing to review.
+            </span>
+          ) : (
+            <>
+              <strong>
+                {topicCount} {topicCount === 1 ? "topic" : "topics"}
+              </strong>
+              <span className="text-white/75">
+                {" · "}
+                {firstDay === lastDay
+                  ? `first review ${shortDay(firstDay)}`
+                  : `first reviews from ${shortDay(firstDay)} to ${shortDay(lastDay)}`}
+              </span>
+            </>
+          )}
+        </p>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={skip}
+            disabled={completeTask.isPending}
+            aria-busy={isSkipping || undefined}
+            className="min-h-11 rounded-lg px-4 font-semibold text-white hover:bg-white/10 disabled:opacity-60">
+            Skip, nothing to review
+          </button>
+          <Button
+            variant="highlight"
+            onClick={save}
+            isLoading={isSaving}
+            disabled={topicCount === 0 || completeTask.isPending}>
+            {topicCount === 0
+              ? "Save topics"
+              : `Save ${topicCount} ${topicCount === 1 ? "topic" : "topics"}`}
           </Button>
         </div>
-
-        {topics.length > 0 && (
-          <ul aria-label="Topics to schedule" className="flex flex-wrap gap-2">
-            {topics.map((topic) => (
-              <li key={topic}>
-                <button
-                  type="button"
-                  onClick={() => removeTopic(topic)}
-                  aria-label={`Remove ${topic}`}
-                  className="min-h-9 rounded-full bg-accent-soft px-3 font-medium text-accent-ink hover:bg-line-soft">
-                  {topic} <span aria-hidden="true">×</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </form>
-
-      <div role="group" aria-labelledby="confidence-heading">
-        <p id="confidence-heading" className="mb-2 font-semibold">
-          How well do you know it right now?
-        </p>
-        <div className="grid grid-cols-3 gap-2">
-          {CONFIDENCE_LEVELS.map((level) => {
-            const isSelected = confidence === level;
-            return (
-              <button
-                key={level}
-                type="button"
-                onClick={() => chooseConfidence(level)}
-                aria-pressed={isSelected}
-                className={`min-h-11 rounded-lg border font-semibold ${
-                  isSelected
-                    ? "border-ink bg-ink text-white"
-                    : "border-field bg-surface text-ink"
-                }`}>
-                {CONFIDENCE_DETAILS[level].label}
-              </button>
-            );
-          })}
-        </div>
       </div>
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor="finish-note" className="text-sm font-semibold">
-          Note to your future self (optional)
-        </label>
-        <textarea
-          id="finish-note"
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
-          rows={2}
-          placeholder="I keep mixing up build and probe phases"
-          className="w-full resize-y rounded-lg border border-field bg-surface px-3 py-2 text-base text-ink placeholder:text-muted"
-        />
-      </div>
-
-      <div className="flex flex-col gap-2 rounded-lg bg-accent-soft p-4">
-        <p className="text-sm font-semibold text-accent-ink">Suggested first review</p>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p aria-live="polite" className="text-2xl font-bold">
-            {formatDayLabel(reviewInDays)}{" "}
-            <span className="text-base font-medium text-muted">
-              (in {reviewInDays} {reviewInDays === 1 ? "day" : "days"})
-            </span>
-          </p>
-          <div className="flex gap-2">
-            <Button
-              variant="secondary"
-              aria-label="One day earlier"
-              onClick={() => setDayAdjustment(dayAdjustment - 1)}
-              disabled={reviewInDays <= 1}
-              className="w-11 px-0 text-xl">
-              −
-            </Button>
-            <Button
-              variant="secondary"
-              aria-label="One day later"
-              onClick={() => setDayAdjustment(dayAdjustment + 1)}
-              disabled={reviewInDays >= MAX_REVIEW_DAYS}
-              className="w-11 px-0 text-xl">
-              +
-            </Button>
-          </div>
-        </div>
-        <p className="text-sm text-ink-soft">
-          {CONFIDENCE_DETAILS[confidence].reason}
-          {dayAdjustment !== 0 && " You adjusted the date by hand."}
-        </p>
-      </div>
-
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button
-          variant="ghost"
-          onClick={() => submit([])}
-          isLoading={isSkipping}
-          disabled={completeTask.isPending}>
-          Skip, nothing to review
-        </Button>
-        <Button
-          onClick={() => submit(topics)}
-          isLoading={isFinishing}
-          disabled={topics.length === 0 || completeTask.isPending}>
-          Finish and schedule
-        </Button>
-      </div>
-    </section>
+    </div>
   );
 }

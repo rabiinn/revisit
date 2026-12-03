@@ -148,7 +148,7 @@ function toLogEntry(revlog: FsrsReviewLog, rating: ReviewRating): ReviewLogEntry
   };
 }
 
-export function scheduleFirstReview(confidence: Confidence, now = new Date(), overrideDays?: number) {
+export function scheduleFirstReview(confidence: Confidence, now = new Date()) {
   const rating = FIRST_RATING[confidence];
   const { card, revlog } = scheduler.review({
     card: scheduler.newCard({ now }),
@@ -157,9 +157,7 @@ export function scheduleFirstReview(confidence: Confidence, now = new Date(), ov
   });
 
   const memory = fromCard(card, now);
-
-  const days = overrideDays ?? Math.min(memory.scheduledDays, MAX_FIRST_INTERVAL_DAYS);
-  memory.scheduledDays = toWholeDays(days);
+  memory.scheduledDays = toWholeDays(Math.min(memory.scheduledDays, MAX_FIRST_INTERVAL_DAYS));
   memory.dueAt = daysFromToday(memory.scheduledDays, now);
 
   return { memory, log: toLogEntry(revlog, rating) };

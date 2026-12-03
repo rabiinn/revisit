@@ -39,8 +39,9 @@ describe("GET /api/scheduling/first-review-options", () => {
       const { options } = (await agent.get(PATH)).body;
       const task = await createTask(alice.id);
 
-      const res = await agent.post(`/api/tasks/${task.id}/complete`).send({ topics: ["Hash joins"], confidence });
-
+      const res = await agent
+        .post(`/api/tasks/${task.id}/complete`)
+        .send({ topics: [{ name: "Hash joins", confidence }] });
       expect(res.body.topics[0].scheduledDays).toBe(options[confidence]);
     },
   );

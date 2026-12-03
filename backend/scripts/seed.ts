@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db, pool } from "../src/db/index.ts";
-import { reviews, subjects, tasks, topics, users } from "../src/db/schema.ts";
+import { questions, reviews, subjects, tasks, topics, users } from "../src/db/schema.ts";
 import { env, isProd } from "../src/env.ts";
 import { hashPassword } from "../src/lib/password.ts";
 import { daysFromToday, scheduleFirstReview, scheduleReview } from "../src/lib/scheduling.ts";
@@ -23,8 +23,9 @@ function daysAgo(days: number) {
 
 type SeedTopic = {
   name: string;
-  note?: string;
   confidence: Confidence;
+  question?: string;
+  answer?: string;
   reviews?: { daysAgo: number; rating: ReviewRating }[];
 };
 
@@ -35,16 +36,41 @@ type SeedTask = {
   completedDaysAgo?: number;
   topics?: SeedTopic[];
 };
-
-const SUBJECTS = ["Databases", "Algorithms", "Operating Systems"];
+const SUBJECTS = ["Secure Software Engineering", "Databases", "Algorithms", "Operating Systems"];
 
 const TASKS: SeedTask[] = [
-  // Open tasks: what's planned next
-  { title: "Read DBMS chapter 8: Joins", subject: "Databases", minutes: 45 },
+  // Planned study sessions
+  { title: "Secure SE lecture 8: Web vulnerabilities", subject: "Secure Software Engineering", minutes: 90 },
+  { title: "Databases chapter 8: Joins", subject: "Databases", minutes: 45 },
   { title: "Solve 3 shortest-path exercises", subject: "Algorithms", minutes: 30 },
-  { title: "Watch OS lecture 10: File systems", subject: "Operating Systems", minutes: 60 },
 
-  // Completed tasks, with the topics they produced and every review since
+  // Finished sessions, with the topics they produced and every review since
+  {
+    title: "Secure SE lecture 7: Injection attacks",
+    subject: "Secure Software Engineering",
+    minutes: 90,
+    completedDaysAgo: 5,
+    topics: [
+      {
+        name: "SQL injection",
+        confidence: "okay",
+        question: "Why do prepared statements prevent SQL injection?",
+        answer: "The query structure is sent first. User input is only sent as parameters, so it can never run as SQL.",
+      },
+      {
+        name: "Cross-site scripting (XSS)",
+        confidence: "shaky",
+        question: "What is the difference between stored and reflected XSS?",
+        answer:
+          "Stored XSS is saved on the server and runs for every visitor. Reflected XSS comes back in the response to a crafted link.",
+      },
+      {
+        name: "Session management",
+        confidence: "okay",
+        question: "Where should a session ID be stored, and why?",
+      },
+    ],
+  },
   {
     title: "Read DBMS chapter 5: Transactions",
     subject: "Databases",
@@ -53,18 +79,13 @@ const TASKS: SeedTask[] = [
     topics: [
       {
         name: "Transaction isolation levels",
-        note: "Learn one anomaly example per level",
         confidence: "okay",
+        question: "Which anomaly does each SQL isolation level prevent?",
+        answer:
+          "Read committed stops dirty reads, repeatable read also stops non-repeatable reads, and serializable also stops phantoms.",
         reviews: [{ daysAgo: 16, rating: "good" }],
       },
     ],
-  },
-  {
-    title: "Read DBMS chapter 6: Indexes",
-    subject: "Databases",
-    minutes: 45,
-    completedDaysAgo: 3,
-    topics: [{ name: "B+ tree indexes", note: "Compare with plain B trees", confidence: "shaky" }],
   },
   {
     title: "Read DBMS chapter 7: Query processing",
@@ -72,8 +93,14 @@ const TASKS: SeedTask[] = [
     minutes: 45,
     completedDaysAgo: 4,
     topics: [
-      { name: "Hash joins", note: "I keep mixing up build and probe phases", confidence: "okay" },
-      { name: "Query optimizer", confidence: "okay" },
+      {
+        name: "Hash joins",
+        confidence: "okay",
+        question: "What happens in the build and probe phases of a hash join?",
+        answer:
+          "Build: a hash table is made from the smaller input. Probe: each row of the larger input looks up matches in it.",
+      },
+      { name: "B+ tree indexes", confidence: "shaky" },
     ],
   },
   {
@@ -85,20 +112,10 @@ const TASKS: SeedTask[] = [
       {
         name: "Dijkstra's algorithm",
         confidence: "okay",
+        question: "Why does Dijkstra's algorithm fail with negative edge weights?",
+        answer:
+          "It finalizes the closest unvisited node, but a later negative edge could still make a shorter path to it.",
         reviews: [{ daysAgo: 6, rating: "good" }],
-      },
-    ],
-  },
-  {
-    title: "Dynamic programming exercises",
-    subject: "Algorithms",
-    minutes: 60,
-    completedDaysAgo: 30,
-    topics: [
-      {
-        name: "Memoization vs tabulation",
-        confidence: "solid",
-        reviews: [{ daysAgo: 23, rating: "easy" }],
       },
     ],
   },
@@ -110,18 +127,12 @@ const TASKS: SeedTask[] = [
     topics: [
       {
         name: "Deadlock conditions",
-        note: "I always forget no preemption",
         confidence: "okay",
+        question: "Which four conditions must all hold for a deadlock?",
+        answer: "Mutual exclusion, hold and wait, no preemption, and circular wait.",
         reviews: [{ daysAgo: 5, rating: "again" }],
       },
     ],
-  },
-  {
-    title: "Read OS chapter 9: Memory",
-    subject: "Operating Systems",
-    minutes: 50,
-    completedDaysAgo: 2,
-    topics: [{ name: "Virtual memory and paging", confidence: "solid" }],
   },
 ];
 
@@ -184,7 +195,6 @@ async function seed() {
             subjectId: task.subjectId,
             taskId: task.id,
             name: seedTopic.name,
-            note: seedTopic.note ?? null,
             ...memory,
             createdAt: completedAt,
           })
@@ -193,6 +203,13 @@ async function seed() {
 
         await tx.insert(reviews).values(logs.map((log) => ({ topicId: topic.id, ...log })));
 
+        if (seedTopic.question) {
+          await tx.insert(questions).values({
+            topicId: topic.id,
+            question: seedTopic.question,
+            answer: seedTopic.answer ?? null,
+          });
+        }
         summary.push({
           topic: topic.name,
           reviews: logs.length,

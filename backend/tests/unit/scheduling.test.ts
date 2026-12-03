@@ -50,29 +50,10 @@ describe("scheduleFirstReview", () => {
     expect(shaky).toBeLessThan(solid);
   });
 
-  it("uses a chosen date without changing the memory state", () => {
-    const suggested = scheduleFirstReview("okay", NOW).memory;
-    const chosen = scheduleFirstReview("okay", NOW, 5).memory;
-
-    expect(chosen.scheduledDays).toBe(5);
-    expect(chosen.dueAt).toEqual(daysFromToday(5, NOW));
-    expect(chosen.stability).toBe(suggested.stability);
-    expect(chosen.difficulty).toBe(suggested.difficulty);
-  });
-
-  it("keeps a chosen date between 1 day and the maximum", () => {
-    expect(scheduleFirstReview("okay", NOW, 0).memory.scheduledDays).toBe(1);
-    expect(scheduleFirstReview("okay", NOW, 1000).memory.scheduledDays).toBe(MAX_INTERVAL_DAYS);
-  });
-
   it("suggests a first review within a week, however confident the user is", () => {
     for (const confidence of ["shaky", "okay", "solid"] as const) {
       expect(scheduleFirstReview(confidence, NOW).memory.scheduledDays).toBeLessThanOrEqual(MAX_FIRST_INTERVAL_DAYS);
     }
-  });
-
-  it("lets a chosen date go beyond the first-review limit", () => {
-    expect(scheduleFirstReview("solid", NOW, 10).memory.scheduledDays).toBe(10);
   });
 });
 
