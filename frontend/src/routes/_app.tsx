@@ -16,16 +16,19 @@ export const Route = createFileRoute("/_app")({
   component: AppLayout,
 });
 
-const navLinkClasses = "inline-flex min-h-11 items-center rounded-lg border px-4 font-semibold transition-colors";
+const navLinkClasses =
+  "inline-flex min-h-11 items-center rounded-lg border px-4 font-semibold transition-colors";
 const activeLinkProps = { className: "border-ink bg-ink text-white" };
-const inactiveLinkProps = { className: "border-line bg-surface text-ink hover:border-ink" };
+const inactiveLinkProps = {
+  className: "border-line bg-surface text-ink hover:border-ink",
+};
 
 // eslint-disable-next-line react-refresh/only-export-components
 function AppLayout() {
   return (
     <div className="min-h-screen">
       <AppHeader />
-      <main className="mx-auto max-w-6xl px-4 pt-8 pb-16 sm:px-6">
+      <main className="mx-auto w-full max-w-[1440px] px-4 pt-8 pb-16 sm:px-6 lg:px-10">
         <Outlet />
       </main>
     </div>
@@ -38,7 +41,7 @@ function AppHeader() {
 
   return (
     <header className="border-b border-line bg-surface">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-10">
         <Link to="/" className="text-2xl font-bold tracking-tight">
           Revisit
         </Link>
@@ -52,14 +55,21 @@ function AppHeader() {
             inactiveProps={inactiveLinkProps}>
             Today
           </Link>
-          <Link to="/topics" className={navLinkClasses} activeProps={activeLinkProps} inactiveProps={inactiveLinkProps}>
+          <Link
+            to="/topics"
+            className={navLinkClasses}
+            activeProps={activeLinkProps}
+            inactiveProps={inactiveLinkProps}>
             Topics
           </Link>
         </nav>
 
         <div className="flex items-center gap-2 text-sm">
           <span className="hidden text-muted sm:inline">{user?.email}</span>
-          <Button variant="ghost" onClick={() => logout.mutate()} isLoading={logout.isPending}>
+          <Button
+            variant="ghost"
+            onClick={() => logout.mutate()}
+            isLoading={logout.isPending}>
             Log out
           </Button>
         </div>

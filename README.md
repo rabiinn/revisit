@@ -2,9 +2,9 @@
 
 **A study planner that remembers what you learned, so you don't forget it before the exam.**
 
-Plan what to study, tick it off, and log the topics you covered. Revisit then schedules each topic for review using **FSRS**, a modern spaced repetition algorithm, and brings it back just before you're likely to forget it.
+Plan your study sessions, then log the topics you covered, each with a question to ask yourself. Revisit schedules every topic for review using **FSRS**, a modern spaced repetition algorithm, and brings it back just before you're likely to forget it.
 
- **Live demo:** coming soon
+**Live demo:** coming soon
 
 **Demo login:** `demo@revisit.com` / `demo-password-123`
 
@@ -12,28 +12,28 @@ Plan what to study, tick it off, and log the topics you covered. Revisit then sc
 
 ## Why
 
-During a semester with several subjects, it's easy to study something once and never look at it again. Even if you do review, it's often too late: cramming the night before an exam is stressful and ineffective. As someone in tech industry you have to keep learning new things, and you can't afford to forget what you already know.
+During a semester with several subjects, it's easy to study something once and never look at it again. Even if you do review, it's often too late: cramming the night before an exam is stressful and ineffective. And in the tech industry, you keep having to learn new things, so you can't afford to forget what you already know.
 
 Revisit is built around two ideas from learning research:
 
 - **Spaced repetition:** reviewing a topic at increasing intervals keeps it in memory with far less effort than cramming.
-- **Active recall:** answering from memory before checking strengthens it more than re-reading.
+- **Active recall:** answering a question from memory before checking strengthens it more than re-reading.
 
 ## Features
 
-- **Study tasks:** plan what you'll study, with an optional subject and time estimate.
-- **Topic logging:** when you finish a task, log the topics you covered, how confident you feel, and a note to your future self.
-- **Scheduling with FSRS-7:** each topic gets its own memory model. A suggested first review date is shown before you save, and you can move it.
-- **Due for recall:** the Today page shows everything due or overdue.
-- **Recall sessions:** answer each due topic from memory, check against your note, then rate it (Forgot, Hard, Good, Easy). Each button shows the interval FSRS will schedule.
+- **Today at a glance:** what's due for review and how long it takes, how well you remember each subject, your study plan, and the reviews scheduled for the next 7 days.
+- **Study plan:** plan sessions with an optional subject and time estimate, then click "I studied this" when you're done.
+- **Topic logging:** for each topic you covered, choose how confident you feel and optionally write a question to ask yourself, with the answer in your own words. Each topic shows its first review date before you save.
+- **Scheduling with FSRS-7:** every topic gets its own memory model, so a lecture's topics can come back on different days, depending on how well you know each one.
+- **Recall sessions:** answer your own question from memory, then compare your answer side by side with the one you saved. Rate how it went (Forgot, Hard, Good, Easy), and each button shows the interval FSRS will schedule.
 - **Topics overview:** everything you've studied, filtered by subject, with your current chance of remembering each topic and its next review date.
 
 ## How it works
 
 ```text
-Plan a task → finish it and log topics → FSRS schedules the first review
-     ↑                                                ↓
-     └──── rate your recall ← recall session ← topic becomes due
+Plan a session → log its topics and questions → FSRS schedules each first review
+       ↑                                                    ↓
+       └──── rate your recall ← answer your question ← topic becomes due
 ```
 
 Each rating updates the topic's stability and difficulty, so topics you find hard come back sooner, and topics you know well come back less often.
@@ -65,10 +65,12 @@ The backend follows a three-layer structure in feature modules (`auth`, `tasks`,
 ## Engineering decisions
 
 - **FSRS behind an adapter.** Only `lib/scheduling.ts` imports ts-fsrs. Services work with Revisit's own terms, so the algorithm can be upgraded or replaced in one file.
-- **Confidence becomes the first rating.** Finishing a task counts as a topic's first review (Shaky → Hard, Okay → Good, Solid → Easy). The first suggested review is capped at 7 days, because confidence right after studying is often higher than it should be.
+- **Confidence becomes the first rating.** Logging a topic counts as its first review (Shaky → Hard, Okay → Good, Solid → Easy), set separately for each topic. The first review is always within 7 days, because confidence right after studying is often higher than it should be.
+- **Your own questions first.** Writing a question is itself a way of learning, and it makes active recall work without any external service. Each review records which question was asked.
 - **Whole-day scheduling.** Topics are due at midnight UTC, so the "due today" list stays stable throughout the day.
 - **A complete review log.** Each review stores the memory state from before the rating, so history can be audited, undone, or used to train FSRS's parameters later.
-- **Safe concurrent reviews.** Rating a topic locks its row (`SELECT … FOR UPDATE`), so two simultaneous reviews can't overwrite each other.
+- **Safe concurrent writes.** Rating a topic or setting its question locks the topic's row (`SELECT … FOR UPDATE`), so two simultaneous requests can't overwrite each other or create duplicates.
+- **One source of data per page.** The Today page loads all topics once and calculates the due list, subject summaries, and review forecast from it, so the cards never disagree.
 - **Security.** Argon2id with OWASP's recommended settings and automatic rehashing, rate-limited auth routes, identical errors for unknown emails and wrong passwords, protection against open redirects, and 404 (not 403) for other users' data.
 - **Validation on both sides.** Zod checks forms in the browser for quick feedback, and every request again on the server.
 - **Integration tests against a real database.** Tests run against a separate Postgres that refuses to start unless its name ends in `_test`, with tables emptied before each test.
@@ -92,7 +94,7 @@ This starts a development database on port `5433` and a test database, kept in m
 
 ```bash
 cd backend
-cp .env.example .env.development   
+cp .env.example .env.development
 npm install
 npm run db:migrate
 npm run db:seed                    # optional: demo account with study history
@@ -134,7 +136,7 @@ npm test
 ```
 
 - **Unit tests** check the scheduling adapter: ordering of ratings, whole-day due dates, the first-review limit, and that each rating button's interval matches what is actually scheduled.
-- **Integration tests** send real HTTP requests through the whole app to a real Postgres, covering auth, ownership, validation, and scheduling.
+- **Integration tests** send real HTTP requests through the whole app to a real Postgres, covering auth, ownership, validation, per-topic scheduling, questions, and reviews.
 
 CI runs linting, type checks, and all tests for every pull request, and `main` only accepts changes that pass.
 
@@ -154,11 +156,9 @@ revisit/
 ├── frontend/
 │   └── src/
 │       ├── components/    # Shared UI, such as Button and Input
-│       ├── features/      # API hooks and components per feature
+│       ├── features/      # API hooks, components, and calculations per feature
 │       ├── lib/           # API client, query client
 │       └── routes/        # File-based routes
 ├── docker-compose.yml
 └── .github/workflows/     # CI
-
 ```
-
