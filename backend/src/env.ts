@@ -8,9 +8,7 @@ if (nodeEnv !== "production") {
 }
 
 const envSchema = z.object({
-  NODE_ENV: z
-    .enum(["development", "test", "production"])
-    .default("development"),
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().default(3000),
 
   DATABASE_URL: z.string().startsWith("postgresql://"),
@@ -21,14 +19,14 @@ const envSchema = z.object({
   JWT_EXPIRES_IN: z.string().default("7d"),
 
   CORS_ORIGIN: z.url(),
+  // How many proxies sit in front of the app: 0 locally, 1 behind Caddy
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
 });
 
 const result = envSchema.safeParse(process.env);
 
 if (!result.success) {
-  console.error(
-    "Invalid environment variables:\n" + z.prettifyError(result.error),
-  );
+  console.error("Invalid environment variables:\n" + z.prettifyError(result.error));
   process.exit(1);
 }
 
