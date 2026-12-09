@@ -1,0 +1,30 @@
+# DOMAIN is set when the container starts: revisitapp.live on the server, :80 for local testing
+{$DOMAIN} {
+	encode zstd gzip
+
+	# The API: forward to the backend container
+	handle /api/* {
+		reverse_proxy backend:3000
+	}
+
+	# Vite puts a content hash in these file names, so they can be cached for a year
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+
+	# Everything else: the React app
+	handle {
+		root * /srv
+		# Unknown paths like /topics get index.html, and the router shows the right page
+		try_files {path} /index.html
+		header Cache-Control "no-cache"
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		-Server
+	}
+}
