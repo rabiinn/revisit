@@ -4,10 +4,9 @@
 
 Plan your study sessions, then log the topics you covered, each with a question to ask yourself. Revisit schedules every topic for review using **FSRS**, a modern spaced repetition algorithm, and brings it back just before you're likely to forget it.
 
-**Live demo:** coming soon
+**Live demo:** [revisitapp.live](https://revisitapp.live)
 
 **Demo login:** `demo@revisit.com` / `demo-password-123`
-
 ---
 
 ## Why
@@ -162,3 +161,14 @@ revisit/
 ├── docker-compose.yml
 └── .github/workflows/     # CI
 ```
+
+
+## Deployment
+
+Revisit runs on an AWS EC2 instance (ARM, Frankfurt) with Docker Compose:
+
+- **Caddy** serves the frontend, proxies `/api` to the backend, and handles HTTPS with automatic certificates
+- **Express** and **PostgreSQL** run in containers on a private Docker network, with only Caddy reachable from the internet
+- Images are built for ARM, tagged with the commit ID, and stored in GitHub Container Registry
+- Database migrations run as a separate step before each new version starts
+- The demo account is rebuilt from scratch on a schedule, without touching other users' data
