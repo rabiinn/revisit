@@ -1,0 +1,78 @@
+name: revisit-prod
+
+# Shared settings, reused below with YAML anchors (&name) and aliases (*name)
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql://revisit:${POSTGRES_PASSWORD}@db:5432/revisit
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the env file}
+  CORS_ORIGIN: ${PUBLIC_URL:?Set PUBLIC_URL in the env file}
+  TRUST_PROXY_HOPS: "1"
+
+
+services:
+  db:
+    image: postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: revisit
+      POSTGRES_DB: revisit
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the env file}
+    volumes:
+      - db_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U revisit -d revisit"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  # Runs once per deployment, then exits. The backend only starts if it succeeded
+  migrate:
+    image: ${BACKEND_IMAGE:-revisit-backend}
+    command: ["node", "dist/db/migrate.js"]
+    environment: *backend-env
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    logging: *logging
+
+
+  backend:
+    image: ${BACKEND_IMAGE:-revisit-backend}
+    restart: unless-stopped
+    init: true
+    environment: *backend-env
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    logging: *logging
+
+  web:
+    image: ${WEB_IMAGE:-revisit-web}
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in the env file}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *logging
+
+volumes:
+  db_data:
+  caddy_data:
+  caddy_config:
