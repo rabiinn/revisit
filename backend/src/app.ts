@@ -17,6 +17,8 @@ import schedulingRouter from "./modules/scheduling/scheduling.routes.ts";
 
 const app = express();
 
+// Behind Caddy, read the visitor's real IP and protocol from the forwarded headers
+app.set("trust proxy", env.TRUST_PROXY_HOPS);
 app.use(helmet());
 app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
 app.use(express.json());
