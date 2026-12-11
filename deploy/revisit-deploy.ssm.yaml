@@ -1,0 +1,14 @@
+schemaVersion: "2.2"
+description: Deploy one image tag of Revisit by running /usr/local/bin/revisit-deploy
+parameters:
+  tag:
+    type: String
+    description: 7-character git commit SHA of the images to deploy
+    allowedPattern: "^[0-9a-f]{7}$"
+mainSteps:
+  - action: aws:runShellScript
+    name: deploy
+    inputs:
+      timeoutSeconds: "600"
+      runCommand:
+        - /usr/local/bin/revisit-deploy "{{ tag }}"
