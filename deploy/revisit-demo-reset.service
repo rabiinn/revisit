@@ -1,0 +1,10 @@
+[Unit]
+Description=Reset the Revisit demo account
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/revisit
+ExecStart=/usr/bin/docker compose -f compose.prod.yaml --env-file .env.production exec -T backend node dist/demo/reset.js
